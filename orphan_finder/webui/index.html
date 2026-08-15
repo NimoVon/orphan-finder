@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>孤儿文件查找工具</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --line:#e3e6ea; --text:#1f2430; --muted:#6b7280;
+          --accent:#2563eb; --ok:#16a34a; --warn:#d97706; --err:#dc2626; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+         background:var(--bg); color:var(--text); }
+  header { background:linear-gradient(135deg,#1e3a8a,#2563eb); color:#fff; padding:16px 24px;
+           display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  .badge { padding:3px 12px; border-radius:999px; font-size:13px; background:rgba(255,255,255,.2); }
+  .badge.running { background:var(--warn); }
+  .badge.done { background:var(--ok); }
+  .badge.failed { background:var(--err); }
+  main { max-width:1100px; margin:20px auto; padding:0 16px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h2 { font-size:15px; margin:0 0 12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+  input[type=text], input[type=password], input[type=number], textarea {
+    width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font-size:14px; }
+  textarea { font-family:Consolas,"Microsoft YaHei",monospace; resize:vertical; min-height:60px; }
+  .row { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+  .row input { flex:1; }
+  .btn { border:0; border-radius:6px; padding:9px 16px; font-size:14px; cursor:pointer; }
+  .btn.primary { background:var(--accent); color:#fff; }
+  .btn.primary:disabled { background:#93b4f5; cursor:not-allowed; }
+  .btn.ghost { background:#eef1f5; color:var(--text); }
+  .btn.danger { background:#fde8e8; color:var(--err); }
+  .btn.add { background:#e7f6ec; color:var(--ok); }
+  .actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #logs { background:#111827; color:#d1d5db; font-family:Consolas,monospace; font-size:12px;
+          padding:10px 12px; border-radius:8px; max-height:240px; overflow-y:auto;
+          white-space:pre-wrap; word-break:break-all; margin:0; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .stat { background:#f9fafb; border:1px solid var(--line); border-radius:8px; padding:10px; text-align:center; }
+  .stat b { display:block; font-size:20px; }
+  .stat span { font-size:12px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; background:#f9fafb; }
+  td.num, th.num { text-align:right; }
+  td.chk { width:34px; text-align:center; }
+  td input[type=checkbox] { width:auto; }
+  .tag { display:inline-block; background:#fef3c7; color:var(--warn); font-size:11px;
+         padding:1px 8px; border-radius:999px; margin-left:6px; }
+  details summary { cursor:pointer; color:var(--accent); font-size:13px; margin:8px 0; }
+  pre { background:#f9fafb; border:1px solid var(--line); border-radius:8px; padding:12px;
+        font-size:12px; overflow-x:auto; white-space:pre-wrap; word-break:break-all; }
+  .empty { color:var(--muted); font-size:13px; padding:8px 0; }
+  .hint { font-size:12px; color:var(--muted); margin-top:4px; }
+  .toolbar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:10px 12px;
+             background:#f9fafb; border:1px solid var(--line); border-radius:8px; margin:12px 0; }
+  .toolbar .mode { display:flex; gap:14px; align-items:center; }
+  .toolbar label { margin:0; display:flex; align-items:center; gap:4px; font-size:13px; color:var(--text); }
+  .toolbar input[type=radio] { width:auto; }
+  #delMsg { font-size:13px; margin:8px 0 0; white-space:pre-wrap; word-break:break-all; }
+  .del-ok { color:var(--ok); }
+  .del-err { color:var(--err); }
+</style>
+</head>
+<body>
+<header>
+  <h1>孤儿文件查找工具</h1>
+  <span class="badge idle" id="statusBadge">空闲</span>
+</header>
+<main>
+  <!-- 配置 -->
+  <section class="card">
+    <h2>下载器配置</h2>
+    <div class="grid">
+      <div>
+        <label>qBittorrent WebUI 地址</label>
+        <input type="text" id="qbUrl" placeholder="http://192.168.1.10:8080">
+        <label>用户名</label>
+        <input type="text" id="qbUser">
+        <label>密码（留空则不修改）</label>
+        <input type="password" id="qbPass" placeholder="******">
+      </div>
+      <div>
+        <label>Transmission RPC 地址</label>
+        <input type="text" id="trUrl" placeholder="http://192.168.1.10:9091">
+        <label>用户名</label>
+        <input type="text" id="trUser">
+        <label>密码（留空则不修改）</label>
+        <input type="password" id="trPass" placeholder="******">
+      </div>
+    </div>
+    <div class="hint">两个下载器可只填一个；密码也可以留空，改用环境变量 ORPHAN_FINDER_QB_PASS / ORPHAN_FINDER_TR_PASS。</div>
+  </section>
+
+  <section class="card">
+    <h2>路径映射（Linux → Windows）</h2>
+    <div id="mapRows"></div>
+    <button class="btn add" onclick="addMapRow()">＋ 添加映射</button>
+    <div class="hint">左侧为下载器（Linux）里的真实路径，右侧为 Windows 网络盘路径，如 /mnt/nas/media → Z:/media。</div>
+  </section>
+
+  <section class="card">
+    <h2>扫描目录</h2>
+    <div id="scanRows"></div>
+    <button class="btn add" onclick="addScanRow()">＋ 添加扫描目录</button>
+  </section>
+
+  <section class="card">
+    <h2>扫描选项</h2>
+    <div class="grid">
+      <div>
+        <label><input type="checkbox" id="verifyHash" style="width:auto"> 启用 Hash 校验（排除改名/移动的误报，较慢）</label>
+      </div>
+      <div>
+        <label>并行线程数</label>
+        <input type="number" id="threads" min="1" max="64" value="8">
+      </div>
+      <div>
+        <label>API 超时（秒）</label>
+        <input type="number" id="timeout" min="5" value="30">
+      </div>
+      <div style="grid-column:1/-1">
+        <label>排除规则（glob，每行一个，如 *@eaDir* 或 Thumbs.db）</label>
+        <textarea id="exclude"></textarea>
+      </div>
+    </div>
+    <div class="actions" style="margin-top:12px">
+      <button class="btn primary" onclick="saveConfig()">保存配置</button>
+      <button class="btn primary" id="runBtn" onclick="runScan()">开始扫描</button>
+      <span class="hint" id="saveHint"></span>
+    </div>
+  </section>
+
+  <!-- 日志 -->
+  <section class="card">
+    <h2>运行日志</h2>
+    <pre id="logs"></pre>
+  </section>
+
+  <!-- 报告 -->
+  <section class="card" id="resultCard" style="display:none">
+    <h2>扫描报告</h2>
+    <div class="stats" id="stats"></div>
+
+    <div class="toolbar" id="delToolbar">
+      <button class="btn ghost" onclick="toggleAll()">全选 / 取消</button>
+      <button class="btn danger" id="delBtn" onclick="deleteSelected()">删除选中（0）</button>
+      <span class="mode">
+        <label><input type="radio" name="delMode" value="trash" checked> 移入回收文件夹 .orphan_trash</label>
+        <label><input type="radio" name="delMode" value="permanent"> 永久删除</label>
+      </span>
+    </div>
+    <div id="delMsg"></div>
+
+    <h2 style="margin-top:16px">孤儿文件夹（整目录未被任何种子引用）</h2>
+    <div id="folders"></div>
+
+    <h2 style="margin-top:16px">孤儿文件</h2>
+    <div id="files"></div>
+
+    <details>
+      <summary>空目录（<span id="emptyCount">0</span>）</summary>
+      <div id="empties"></div>
+    </details>
+    <details>
+      <summary>Hash 校验排除项（<span id="hashExCount">0</span>）</summary>
+      <div id="hashEx"></div>
+    </details>
+    <details>
+      <summary>完整文本报告</summary>
+      <pre id="fullText"></pre>
+    </details>
+  </section>
+  <!-- 回收站管理 -->
+  <section class="card" id="trashCard">
+    <h2>回收站管理（.orphan_trash）</h2>
+    <div class="actions" style="margin-bottom:10px">
+      <span class="hint" id="trashTotal"></span>
+      <button class="btn danger" id="emptyAllBtn" onclick="emptyTrashAll()">清空全部回收站</button>
+      <span class="hint">还原后文件回到原位置；如需重新纳入孤儿判定，请重新扫描。</span>
+    </div>
+    <div id="trashList"></div>
+    <div id="trashMsg"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let pollTimer = null;
+let currentResult = null;   // 最近一次报告结果（删除后用于本地更新）
+let reportLoaded = false;   // 报告是否已加载（防止轮询重复渲染导致勾选丢失）
+let lastStatus = "idle";
+
+function fmtSize(n) {
+  if (n == null) n = 0;
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = n, i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return i === 0 ? v + " B" : v.toFixed(2) + " " + units[i];
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+
+// ---------- 配置 ----------
+function addMapRow(linux, windows) {
+  const d = document.createElement("div");
+  d.className = "row";
+  d.innerHTML = `<input type="text" placeholder="Linux 路径，如 /mnt/nas/media" value="${esc(linux || "")}">
+                 <span>→</span>
+                 <input type="text" placeholder="Windows 路径，如 Z:/media" value="${esc(windows || "")}">
+                 <button class="btn danger" onclick="this.parentElement.remove()">删除</button>`;
+  $("mapRows").appendChild(d);
+}
+function addScanRow(path) {
+  const d = document.createElement("div");
+  d.className = "row";
+  d.innerHTML = `<input type="text" placeholder="如 Z:/media" value="${esc(path || "")}">
+                 <button class="btn danger" onclick="this.parentElement.remove()">删除</button>`;
+  $("scanRows").appendChild(d);
+}
+
+async function loadConfig() {
+  let res;
+  try {
+    res = await fetch("/api/config");
+  } catch (err) {
+    $("logs").textContent = "无法连接后端：" + err;
+    return;
+  }
+  const cfg = await res.json();
+  $("qbUrl").value = cfg.qb?.url || "";
+  $("qbUser").value = cfg.qb?.username || "";
+  $("qbPass").value = cfg.qb?.password || "";
+  $("trUrl").value = cfg.transmission?.url || "";
+  $("trUser").value = cfg.transmission?.username || "";
+  $("trPass").value = cfg.transmission?.password || "";
+  $("verifyHash").checked = !!cfg.verify_hash;
+  $("threads").value = cfg.threads || 8;
+  $("timeout").value = cfg.timeout || 30;
+  $("exclude").value = (cfg.exclude || []).join("\n");
+  $("mapRows").innerHTML = "";
+  (cfg.path_maps || []).forEach(([l, w]) => addMapRow(l, w));
+  if (!(cfg.path_maps || []).length) addMapRow();
+  $("scanRows").innerHTML = "";
+  (cfg.scan || []).forEach(s => addScanRow(s));
+  if (!(cfg.scan || []).length) addScanRow();
+}
+
+async function saveConfig() {
+  const cfg = {
+    qb: { url: $("qbUrl").value.trim(), username: $("qbUser").value.trim(), password: $("qbPass").value },
+    transmission: { url: $("trUrl").value.trim(), username: $("trUser").value.trim(), password: $("trPass").value },
+    path_maps: [...$("mapRows").children].map(r => {
+      const ins = r.querySelectorAll("input");
+      return [ins[0].value.trim(), ins[1].value.trim()];
+    }).filter(([l, w]) => l && w),
+    scan: [...$("scanRows").children].map(r => r.querySelector("input").value.trim()).filter(Boolean),
+    verify_hash: $("verifyHash").checked,
+    threads: parseInt($("threads").value, 10) || 8,
+    timeout: parseInt($("timeout").value, 10) || 30,
+    exclude: $("exclude").value.split("\n").map(s => s.trim()).filter(Boolean),
+  };
+  const res = await fetch("/api/config", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(cfg),
+  }).catch(err => {
+    $("saveHint").textContent = "请求失败：" + err;
+    setTimeout(() => $("saveHint").textContent = "", 3000);
+    return null;
+  });
+  if (!res) return;
+  if (res.ok) { $("saveHint").textContent = "已保存 ✓"; setTimeout(() => $("saveHint").textContent = "", 2000); }
+  else {
+    const data = await res.json().catch(() => ({}));
+    $("saveHint").textContent = "保存失败：" + (data.error || res.status);
+  }
+}
+
+// ---------- 运行 ----------
+async function runScan() {
+  const res = await fetch("/api/run", { method: "POST" });
+  if (!res.ok) { $("logs").textContent += "\n[任务已在运行中]"; return; }
+  $("resultCard").style.display = "none";
+  currentResult = null;
+  reportLoaded = false;
+  lastStatus = "running";
+  setStatus("running");
+  pollTimer = setInterval(pollStatus, 1000);
+}
+
+async function pollStatus() {
+  const res = await fetch("/api/status");
+  const st = await res.json();
+  $("logs").textContent = st.logs.join("\n");
+  $("logs").scrollTop = $("logs").scrollHeight;
+  if (st.status === "done") {
+    clearInterval(pollTimer);
+    setStatus("done");
+    if (!reportLoaded) {          // 只在首次完成时渲染报告，避免覆盖用户勾选
+      reportLoaded = true;
+      await loadResult();
+    }
+  } else if (st.status === "failed") {
+    clearInterval(pollTimer);
+    setStatus("failed");
+  }
+  lastStatus = st.status;
+}
+
+function setStatus(s) {
+  const b = $("statusBadge");
+  b.className = "badge " + s;
+  b.textContent = { idle: "空闲", running: "运行中…", done: "完成", failed: "失败" }[s] || s;
+  $("runBtn").disabled = s === "running";
+}
+
+// ---------- 报告 ----------
+async function loadResult() {
+  const res = await fetch("/api/result");
+  const data = await res.json();
+  const r = data.result || {};
+  currentResult = r;
+  renderReport(r, data.text || "");
+  loadTrash();
+}
+
+function renderReport(r, text) {
+  const st = r.stats || {};
+  $("resultCard").style.display = "";
+  renderStats(r);
+  renderFolders(r.orphan_folders || []);
+  renderFiles(r.orphan_files || []);
+  const empties = r.empty_dirs || [];
+  $("emptyCount").textContent = empties.length;
+  $("empties").innerHTML = empties.length
+    ? `<table><tr><td class="chk"></td><th>空目录</th></tr>` +
+      empties.map(d => `<tr><td class="chk"><input type="checkbox" data-kind="empty_dir" data-path="${esc(d)}"></td>
+        <td>${esc(d)}</td></tr>`).join("") + `</table>`
+    : `<div class="empty">无</div>`;
+  const hex = r.hash_excluded || [];
+  $("hashExCount").textContent = hex.length;
+  $("hashEx").innerHTML = hex.length
+    ? `<pre>${hex.map(f => f.path + "  (" + fmtSize(f.size) + ")").map(esc).join("\n")}</pre>`
+    : `<div class="empty">无</div>`;
+  $("fullText").textContent = text;
+  updateDelBtn();
+}
+
+function renderStats(r) {
+  const orphanSize = (r.orphan_folders || []).reduce((a, u) => a + u.size, 0)
+                   + (r.orphan_files || []).reduce((a, f) => a + f.size, 0);
+  const st = r.stats || {};
+  $("stats").innerHTML = `
+    <div class="stat"><b>${st.disk_files ?? "-"}</b><span>磁盘文件数</span></div>
+    <div class="stat"><b>${st.torrent_files ?? "-"}</b><span>种子引用文件</span></div>
+    <div class="stat"><b>${(r.orphan_folders || []).length + (r.orphan_files || []).length}</b><span>孤儿单元数</span></div>
+    <div class="stat"><b>${fmtSize(orphanSize)}</b><span>孤儿总大小</span></div>
+    <div class="stat"><b>${(r.empty_dirs || []).length}</b><span>空目录</span></div>`;
+}
+
+function renderFolders(folders) {
+  $("folders").innerHTML = folders.length
+    ? `<table><tr><td class="chk"></td><th>路径</th><th class="num">大小</th><th class="num">文件数</th><th>类型</th></tr>` +
+      folders.map(u => `<tr><td class="chk"><input type="checkbox" data-kind="folder" data-path="${esc(u.path)}"></td>
+        <td>${esc(u.path)}${u.bluray ? '<span class="tag">BDMV 原盘</span>' : ""}</td>
+        <td class="num">${fmtSize(u.size)}</td><td class="num">${u.file_count}</td>
+        <td>${u.bluray ? "原盘文件夹" : "普通文件夹"}</td></tr>`).join("") + `</table>`
+    : `<div class="empty">没有完全孤儿的文件夹</div>`;
+}
+
+function renderFiles(files) {
+  $("files").innerHTML = files.length
+    ? `<table><tr><td class="chk"></td><th>路径</th><th class="num">大小</th></tr>` +
+      files.map(f => `<tr><td class="chk"><input type="checkbox" data-kind="file" data-path="${esc(f.path)}"></td>
+        <td>${esc(f.path)}</td><td class="num">${fmtSize(f.size)}</td></tr>`).join("") + `</table>`
+    : `<div class="empty">没有孤儿文件</div>`;
+}
+
+// ---------- 删除 ----------
+function allCheckboxes() {
+  return document.querySelectorAll('#resultCard input[type=checkbox][data-path]');
+}
+function updateDelBtn() {
+  const n = allCheckboxes().length;
+  const sel = document.querySelectorAll('#resultCard input[type=checkbox][data-path]:checked').length;
+  $("delBtn").textContent = "删除选中（" + sel + "）";
+  $("delBtn").disabled = n === 0 || sel === 0;
+}
+function toggleAll() {
+  const boxes = allCheckboxes();
+  const anyUnchecked = [...boxes].some(b => !b.checked);
+  boxes.forEach(b => b.checked = anyUnchecked);
+  updateDelBtn();
+}
+document.addEventListener("change", e => {
+  if (e.target.matches('#resultCard input[type=checkbox][data-path]')) updateDelBtn();
+});
+
+async function deleteSelected() {
+  const items = [...allCheckboxes()].filter(b => b.checked).map(b => ({
+    kind: b.dataset.kind, path: b.dataset.path,
+  }));
+  if (!items.length) return;
+  const mode = document.querySelector('input[name=delMode]:checked').value;
+  const n = items.length;
+  const msg = mode === "trash"
+    ? `确定将选中的 ${n} 项孤儿（文件夹/文件/空目录）移入回收文件夹 .orphan_trash 吗？\n（仍占用磁盘空间，可手动恢复）`
+    : `⚠ 永久删除 ${n} 项，不可恢复！\n确定要继续吗？`;
+  if (!confirm(msg)) return;
+
+  $("delBtn").disabled = true;
+  $("delMsg").textContent = "正在删除…";
+  try {
+    const res = await fetch("/api/delete", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items, mode, confirm: true }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      $("delMsg").className = "del-err";
+      $("delMsg").textContent = "删除失败：" + (data.error || res.status);
+      return;
+    }
+    const okN = (data.deleted || []).length;
+    const failN = (data.failed || []).length;
+    const lines = [`✓ 成功 ${okN} 项，失败 ${failN} 项`];
+    (data.failed || []).slice(0, 20).forEach(f =>
+      lines.push(`✗ ${f.path}（${f.kind}）: ${f.detail}`));
+    if (failN > 20) lines.push(`… 另有 ${failN - 20} 项失败`);
+    $("delMsg").className = failN ? "del-err" : "del-ok";
+    $("delMsg").textContent = lines.join("\n");
+    // 从当前结果中移除已删除项
+    if (currentResult) {
+      const gone = new Set((data.deleted || []).map(d => d.path.toLowerCase()));
+      currentResult.orphan_folders = (currentResult.orphan_folders || []).filter(u => !gone.has(u.path.toLowerCase()));
+      currentResult.orphan_files = (currentResult.orphan_files || []).filter(f => !gone.has(f.path.toLowerCase()));
+      currentResult.empty_dirs = (currentResult.empty_dirs || []).filter(d => !gone.has(d.toLowerCase()));
+      renderReport(currentResult, $("fullText").textContent);
+    }
+    loadTrash();  // 删除后刷新回收站列表（修复：删除后回收站一直显示旧状态）
+  } catch (err) {
+    $("delMsg").className = "del-err";
+    $("delMsg").textContent = "请求失败：" + err;
+  }
+}
+
+// ---------- 回收站 ----------
+let lastTrash = { total_size: 0, batches: [] };
+
+async function loadTrash() {
+  const res = await fetch("/api/trash");
+  const data = await res.json();
+  lastTrash = data;
+  renderTrash(data);
+}
+
+function renderTrash(data) {
+  const batches = data.batches || [];
+  $("trashTotal").textContent = `占用 ${fmtSize(data.total_size || 0)}，${batches.length} 个批次`;
+  $("emptyAllBtn").disabled = batches.length === 0;
+  $("trashList").innerHTML = batches.length
+    ? `<table><tr><th>扫描根</th><th>批次（时间戳）</th><th class="num">大小</th><th class="num">条目</th><th>操作</th></tr>` +
+      batches.map(b => `<tr>
+        <td>${esc(b.root)}</td><td>${esc(b.stamp)}</td>
+        <td class="num">${fmtSize(b.size)}</td><td class="num">${b.count}</td>
+        <td>
+          <button class="btn ghost trash-restore" data-root="${esc(b.root)}" data-stamp="${esc(b.stamp)}">还原</button>
+          <button class="btn danger trash-empty-batch" data-root="${esc(b.root)}" data-stamp="${esc(b.stamp)}">删除</button>
+        </td></tr>`).join("") + `</table>`
+    : `<div class="empty">回收站是空的</div>`;
+  $("trashMsg").textContent = "";
+}
+
+document.addEventListener("click", e => {
+  const rb = e.target.closest(".trash-restore");
+  if (rb) { restoreBatch(rb.dataset.root, rb.dataset.stamp); return; }
+  const eb = e.target.closest(".trash-empty-batch");
+  if (eb) { emptyTrashBatch(eb.dataset.root, eb.dataset.stamp); }
+});
+
+async function trashAction(url, items, verb, doneHint) {
+  $("trashMsg").textContent = "操作中…";
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items, confirm: true }),
+    });
+  } catch (err) {
+    $("trashMsg").className = "del-err";
+    $("trashMsg").textContent = "请求失败：" + err;
+    return;
+  }
+  const data = await res.json();
+  if (!res.ok) {
+    $("trashMsg").className = "del-err";
+    $("trashMsg").textContent = "操作失败：" + (data.error || res.status);
+    return;
+  }
+  const okN = (data.deleted || data.restored || []).length;
+  const failN = (data.failed || []).length;
+  const lines = [`${verb}完成：成功 ${okN}，失败 ${failN}`];
+  (data.failed || []).slice(0, 20).forEach(f =>
+    lines.push(`✗ ${f.root || ""}${f.stamp ? "/" + f.stamp : ""}${f.path ? " " + f.path : ""}: ${f.detail}`));
+  if (failN > 20) lines.push(`… 另有 ${failN - 20} 项失败`);
+  if (doneHint) lines.push(doneHint);
+  $("trashMsg").className = failN ? "del-err" : "del-ok";
+  $("trashMsg").textContent = lines.join("\n");
+  await loadTrash();
+}
+
+async function restoreBatch(root, stamp) {
+  if (!confirm(`确定将批次 ${stamp} 还原到原位置吗？`)) return;
+  await trashAction("/api/trash/restore", [{ root, stamp }], "还原",
+                    "提示：还原的文件如需重新纳入孤儿判定，请重新扫描。");
+}
+
+async function emptyTrashBatch(root, stamp) {
+  if (!confirm(`确定删除回收站批次 ${stamp} 吗？该批次的文件将被永久删除，不可恢复！`)) return;
+  await trashAction("/api/trash/empty", [{ root, stamp }], "删除批次");
+}
+
+async function emptyTrashAll() {
+  const n = (lastTrash.batches || []).length;
+  const total = lastTrash.total_size || 0;
+  if (!confirm(`确定清空全部回收站（${n} 个批次，约 ${fmtSize(total)}）吗？\n文件将被永久删除，不可恢复！`)) return;
+  // 按扫描根清空整根（同一根多个批次只发一次）
+  const roots = [...new Set((lastTrash.batches || []).map(b => b.root))].map(root => ({ root }));
+  await trashAction("/api/trash/empty", roots, "清空回收站");
+  if (currentResult) renderStats(currentResult);
+}
+
+loadConfig();
+loadTrash();
+setInterval(async () => {
+  if (lastStatus === "done" || lastStatus === "failed") return;  // 结束后停止兜底轮询
+  if (!$("runBtn").disabled) await pollStatus();
+}, 5000);
+</script>
+</body>
+</html>

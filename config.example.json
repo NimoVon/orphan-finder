@@ -1,0 +1,31 @@
+{
+  "qb": {
+    "url": "http://192.168.1.10:8080",
+    "username": "admin",
+    "password": ""
+  },
+  "transmission": {
+    "url": "http://192.168.1.10:9091",
+    "username": "",
+    "password": ""
+  },
+  "path_maps": [
+    [
+      "/mnt/nas/media",
+      "Z:/media"
+    ],
+    [
+      "/mnt/nas/downloads",
+      "Z:/downloads"
+    ]
+  ],
+  "scan": [
+    "Z:/media",
+    "Z:/downloads"
+  ],
+  "verify_hash": false,
+  "threads": 8,
+  "timeout": 30,
+  "exclude": [],
+  "json_out": ""
+}
