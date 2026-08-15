@@ -47,14 +47,30 @@ class OrphanResult:
     stats: Dict[str, int] = field(default_factory=dict)
 
 
-def _blake2b(path: str) -> str:
+def _fmt_size(n: int) -> str:
+    v = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if v < 1024 or unit == "TB":
+            return f"{int(v)} B" if unit == "B" else f"{v:.2f} {unit}"
+        v /= 1024
+    return f"{n} B"
+
+
+def _blake2b(path: str, size: int = 0, log=None) -> str:
+    """全量 BLAKE2b；size>0 且 log 存在时每读约 1GB 报一次进度。"""
     h = hashlib.blake2b()
+    read_total = 0
+    next_report = _HASH_BLOCK * 1024  # 1 GiB
     with open(path, "rb") as f:
         while True:
             chunk = f.read(_HASH_BLOCK)
             if not chunk:
                 break
             h.update(chunk)
+            read_total += len(chunk)
+            if log and read_total >= next_report:
+                next_report += _HASH_BLOCK * 1024
+                log(f"      ... 已读取 {_fmt_size(read_total)} / {_fmt_size(size)}")
     return h.hexdigest()
 
 
@@ -83,7 +99,9 @@ def _hash_verify(
         done += 1
         peers = by_size.get(size)
         if peers:
-            cand_hash = _blake2b(path)
+            # 只对与种子文件大小相同的候选做全量内容对比（大文件可能较慢）
+            log(f"[hash] {done}/{total} 正在校验: {os.path.basename(path)} ({_fmt_size(size)})")
+            cand_hash = _blake2b(path, size, log=log)
             hash_cache[norm_compare(path)] = cand_hash
             matched = False
             for peer in peers:
@@ -92,17 +110,16 @@ def _hash_verify(
                 key = norm_compare(peer)
                 peer_hash = hash_cache.get(key)
                 if peer_hash is None:
-                    peer_hash = _blake2b(peer)
+                    peer_hash = _blake2b(peer, size, log=log)
                     hash_cache[key] = peer_hash
                 if peer_hash == cand_hash:
                     excluded.append(FileUnit(path, size))
                     matched = True
                     break
+            log(f"[hash] {done}/{total} 完成: {'与种子内容一致，排除' if matched else '内容不同，保留为孤儿'}")
             if matched:
                 continue
         kept.append((path, size))
-        if done % 50 == 0 or done == total:
-            log(f"[hash] 校验进度 {done}/{total}")
     return kept, excluded
 
 
