@@ -47,7 +47,10 @@ Transmission RPC ──────┘         │
 > `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`）。程序输出统一为 UTF-8。
 
 ```powershell
-# 1. 生成配置文件模板，按需修改
+# 0. 克隆后先复制配置模板（不含任何密码）
+Copy-Item config.example.json config.json
+
+# 1. 生成配置文件模板，按需修改（也可直接改上一步复制出的 config.json）
 python orphan-finder.py --init-config config.json
 # 2. 编辑 config.json（下载器地址、账号、路径映射、扫描目录）
 
