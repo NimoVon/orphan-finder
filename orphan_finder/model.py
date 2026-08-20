@@ -63,3 +63,13 @@ def json_response(status: int, body: bytes, what: str):
         return json.loads(body.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as e:
         raise ClientError(f"{what}：响应不是有效 JSON（HTTP {status}）：{body[:200]!r}") from e
+
+
+def format_size(n: int) -> str:
+    """格式化字节数为人类可读格式。"""
+    size = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024 or unit == "TB":
+            return f"{size:.2f} {unit}" if unit != "B" else f"{int(size)} B"
+        size /= 1024
+    return f"{n} B"

@@ -6,16 +6,8 @@ import json
 from typing import List
 
 from .matcher import OrphanResult
+from .model import format_size
 from .scanner import ScanResult
-
-
-def format_size(n: int) -> str:
-    size = float(n)
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if size < 1024 or unit == "TB":
-            return f"{size:.2f} {unit}" if unit != "B" else f"{int(size)} B"
-        size /= 1024
-    return f"{n} B"
 
 
 def build_text_report(

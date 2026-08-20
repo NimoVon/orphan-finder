@@ -159,17 +159,7 @@ def delete_items(
 # 回收站（.orphan_trash）管理
 # ---------------------------------------------------------------------------
 
-def _tree_size_count(path: str) -> tuple[int, int]:
-    total = 0
-    count = 0
-    for dp, _dirs, files in os.walk(path):
-        for fn in files:
-            try:
-                total += os.path.getsize(os.path.join(dp, fn))
-                count += 1
-            except OSError:
-                pass
-    return total, count
+
 
 
 def trash_status(scan_roots: List[str]) -> dict:

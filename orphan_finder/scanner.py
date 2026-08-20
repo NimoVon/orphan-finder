@@ -26,8 +26,15 @@ class ScanResult:
     errors: List[str] = field(default_factory=list)                     # 无法访问的目录
 
 
-def _walk(dirpath: str, exclude: List[str], res: ScanResult) -> None:
-    """递归遍历单个目录。符号链接目录不跟随（避免循环）。"""
+def _walk(dirpath: str, exclude: List[str]) -> ScanResult:
+    """递归遍历单个目录。符号链接目录不跟随（避免循环）。返回独立的 ScanResult。"""
+    res = ScanResult()
+    _walk_impl(dirpath, exclude, res)
+    return res
+
+
+def _walk_impl(dirpath: str, exclude: List[str], res: ScanResult) -> None:
+    """递归遍历单个目录的实现。"""
     try:
         entries = list(os.scandir(dirpath))
     except OSError as e:
@@ -59,7 +66,7 @@ def _walk(dirpath: str, exclude: List[str], res: ScanResult) -> None:
             continue  # 跳过回收站目录
         if _excluded(sub, os.path.basename(sub), exclude):
             continue
-        _walk(sub, exclude, res)
+        _walk_impl(sub, exclude, res)
     if files_here == 0 and not subdirs:
         res.empty_dirs.append(dirpath)
 
@@ -85,7 +92,8 @@ def scan_roots(roots: List[str], threads: int = 8, exclude: List[str] | None = N
             res.errors.append(f"扫描根不存在或不可访问: {root}")
             continue
         if threads <= 1:
-            _walk(root, exclude, res)
+            sub_res = _walk(root, exclude)
+            _merge_result(res, sub_res)
             continue
         try:
             for entry in os.scandir(root):
@@ -107,9 +115,10 @@ def scan_roots(roots: List[str], threads: int = 8, exclude: List[str] | None = N
     if threads > 1 and tasks:
         workers = min(threads, len(tasks))
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = [pool.submit(_walk, sub, exclude, res) for _, sub in tasks]
+            futures = [pool.submit(_walk, sub, exclude) for _, sub in tasks]
             for fut in as_completed(futures):
-                fut.result()  # 抛出的异常在此显现
+                sub_res = fut.result()
+                _merge_result(res, sub_res)
 
     # 根目录本身为空的情况
     for root in roots:
@@ -118,3 +127,13 @@ def scan_roots(roots: List[str], threads: int = 8, exclude: List[str] | None = N
             res.empty_dirs.append(root)
 
     return res
+
+
+def _merge_result(target: ScanResult, source: ScanResult) -> None:
+    """将源 ScanResult 合并到目标中。"""
+    target.files.extend(source.files)
+    target.empty_dirs.extend(source.empty_dirs)
+    target.dirs_scanned += source.dirs_scanned
+    target.files_scanned += source.files_scanned
+    target.total_bytes += source.total_bytes
+    target.errors.extend(source.errors)

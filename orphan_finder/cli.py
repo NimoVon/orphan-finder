@@ -17,6 +17,7 @@ from .qbittorrent import QbittorrentClient
 from .report import build_text_report, write_json
 from .scanner import ScanResult, scan_roots
 from .transmission import TransmissionClient
+from . import __version__
 
 CONFIG_TEMPLATE = json.dumps(default_config_dict(), ensure_ascii=False, indent=2)
 
@@ -51,6 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="查找网络驱动器上的孤儿文件：磁盘上存在、但 qBittorrent / Transmission "
                     "中无任何种子引用的文件（含 BDMV 原盘文件夹折叠报告）。",
     )
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument("--config", help="JSON 配置文件路径（命令行参数优先）")
     p.add_argument("--init-config", metavar="FILE", help="生成配置模板并退出")
     p.add_argument("--web", action="store_true", help="启动本地 Web UI（浏览器访问 http://127.0.0.1:23410）")
@@ -80,7 +82,7 @@ def execute(cfg: Config, log: Optional[Callable[[str], None]] = None) -> Execute
     配置缺失或无种子文件时抛 ExecuteError。
     """
     if log is None:
-        log = lambda msg: print(msg)
+        def log(msg): print(msg)
 
     if not cfg.path_maps:
         raise ExecuteError("未配置任何路径映射（--map 或配置文件 path_maps）")

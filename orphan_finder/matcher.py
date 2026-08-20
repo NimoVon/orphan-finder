@@ -17,7 +17,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Dict, List, Set, Tuple
 
-from .model import TorrentFile
+from .model import TorrentFile, format_size
 from .pathmap import PathMapper, norm_compare
 from .scanner import ScanResult
 
@@ -47,15 +47,6 @@ class OrphanResult:
     stats: Dict[str, int] = field(default_factory=dict)
 
 
-def _fmt_size(n: int) -> str:
-    v = float(n)
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if v < 1024 or unit == "TB":
-            return f"{int(v)} B" if unit == "B" else f"{v:.2f} {unit}"
-        v /= 1024
-    return f"{n} B"
-
-
 def _blake2b(path: str, size: int = 0, log=None) -> str:
     """全量 BLAKE2b；size>0 且 log 存在时每读约 1GB 报一次进度。"""
     h = hashlib.blake2b()
@@ -70,7 +61,7 @@ def _blake2b(path: str, size: int = 0, log=None) -> str:
             read_total += len(chunk)
             if log and read_total >= next_report:
                 next_report += _HASH_BLOCK * 1024
-                log(f"      ... 已读取 {_fmt_size(read_total)} / {_fmt_size(size)}")
+                log(f"      ... 已读取 {format_size(read_total)} / {format_size(size)}")
     return h.hexdigest()
 
 
@@ -85,7 +76,7 @@ def _hash_verify(
     避免对不相关的文件做无谓的全量读取。
     """
     if log is None:
-        log = lambda msg: print(msg, file=sys.stderr)
+        def log(msg): print(msg, file=sys.stderr)
     by_size: Dict[int, List[str]] = {}
     for path, size in referenced_windows:
         by_size.setdefault(size, []).append(path)
@@ -100,7 +91,7 @@ def _hash_verify(
         peers = by_size.get(size)
         if peers:
             # 只对与种子文件大小相同的候选做全量内容对比（大文件可能较慢）
-            log(f"[hash] {done}/{total} 正在校验: {os.path.basename(path)} ({_fmt_size(size)})")
+            log(f"[hash] {done}/{total} 正在校验: {os.path.basename(path)} ({format_size(size)})")
             cand_hash = _blake2b(path, size, log=log)
             hash_cache[norm_compare(path)] = cand_hash
             matched = False
